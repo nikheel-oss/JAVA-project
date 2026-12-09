@@ -1,0 +1,153 @@
+import { jsPDF } from 'jspdf';
+import QRCode from 'qrcode';
+import type { BookingRecord } from '../types';
+
+export async function generateQrDataUrl(booking: BookingRecord): Promise<string> {
+  const payload = JSON.stringify({
+    system: 'RailVista Educational Simulation',
+    pnr: booking.pnr,
+    train: booking.train?.trainNumber,
+    route: `${booking.sourceStation?.code}-${booking.destinationStation?.code}`,
+    date: booking.journeyDate,
+    class: booking.travelClass,
+    status: booking.bookingStatus,
+    pax: booking.passengers?.length || 1,
+  });
+  return QRCode.toDataURL(payload, { width: 220, margin: 1 });
+}
+
+export async function downloadTicketPdf(booking: BookingRecord): Promise<void> {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const qrDataUrl = await generateQrDataUrl(booking);
+
+  // Header band
+  doc.setFillColor(15, 23, 42);
+  doc.rect(0, 0, 210, 32, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(18);
+  doc.setFont('helvetica', 'bold');
+  doc.text('RAILVISTA ELECTRONIC RESERVATION SLIP', 14, 15);
+  doc.setFontSize(9);
+  doc.setFont('helvetica', 'normal');
+  doc.text('EDUCATIONAL SIMULATION TICKET — NOT VALID FOR REAL RAILWAY TRAVEL', 14, 23);
+
+  // PNR & Booking Metadata Box
+  doc.setTextColor(15, 23, 42);
+  doc.setDrawColor(203, 213, 225);
+  doc.rect(14, 38, 138, 34);
+  doc.setFontSize(9);
+  doc.text('PNR NUMBER', 18, 46);
+  doc.setFontSize(15);
+  doc.setFont('helvetica', 'bold');
+  doc.text(booking.pnr, 18, 54);
+
+  doc.setFontSize(9);
+  doc.setFont('helvetica', 'normal');
+  doc.text(`Booking ID: #RV-${booking.id}`, 18, 63);
+  doc.text(`Status: ${booking.bookingStatus}`, 72, 63);
+  doc.text(`Class: ${booking.travelClass}`, 115, 63);
+
+  // QR Code
+  doc.addImage(qrDataUrl, 'PNG', 160, 38, 34, 34);
+
+  // Train & Journey Info
+  doc.setFillColor(248, 250, 252);
+  doc.rect(14, 78, 182, 34, 'FD');
+  doc.setFontSize(12);
+  doc.setFont('helvetica', 'bold');
+  doc.text(`${booking.train?.trainNumber || ''} — ${booking.train?.name || ''}`, 18, 87);
+  doc.setFontSize(10);
+  doc.setFont('helvetica', 'normal');
+  doc.text(
+    `From: ${booking.sourceStation?.name} (${booking.sourceStation?.code})  |  Dep: ${booking.departureTime}`,
+    18,
+    96
+  );
+  doc.text(
+    `To: ${booking.destinationStation?.name} (${booking.destinationStation?.code})  |  Arr: ${booking.arrivalTime}`,
+    18,
+    103
+  );
+  doc.text(`Journey Date: ${booking.journeyDate}`, 18, 109);
+
+  // Passengers Table
+  let y = 122;
+  doc.setFontSize(11);
+  doc.setFont('helvetica', 'bold');
+  doc.text('Passenger Allocation Details', 14, y);
+  y += 6;
+
+  doc.setFillColor(30, 58, 138);
+  doc.rect(14, y, 182, 8, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(9);
+  doc.text('#', 17, y + 5.5);
+  doc.text('Passenger Name', 26, y + 5.5);
+  doc.text('Age / Gender', 92, y + 5.5);
+  doc.text('Coach / Seat', 128, y + 5.5);
+  doc.text('Status', 168, y + 5.5);
+  y += 8;
+
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'normal');
+  for (let i = 0; i < (booking.passengers || []).length; i++) {
+    const p = booking.passengers[i];
+    doc.rect(14, y, 182, 9);
+    doc.text(String(i + 1), 17, y + 6);
+    doc.text(p.fullName.slice(0, 32), 26, y + 6);
+    doc.text(`${p.age} / ${p.gender}`, 92, y + 6);
+    const seatLabel = p.coachCode && p.seatNumber ? `${p.coachCode}-${p.seatNumber} (${p.berthType})` : p.waitlistPosition ? `Pos ${p.waitlistPosition}` : 'Pending';
+    doc.text(seatLabel, 128, y + 6);
+    doc.text(p.passengerStatus, 168, y + 6);
+    y += 9;
+  }
+
+  // Fare & Payment Summary
+  y += 8;
+  doc.setFontSize(11);
+  doc.setFont('helvetica', 'bold');
+  doc.text('Simulated Fare & Payment Summary', 14, y);
+  y += 6;
+  doc.setFontSize(9);
+  doc.setFont('helvetica', 'normal');
+
+  const fareLines = [
+    ['Base Fare', `INR ${booking.baseFare.toFixed(2)}`],
+    ['Distance Fare', `INR ${booking.distanceFare.toFixed(2)}`],
+    ['Superfast / Class Charges', `INR ${booking.classCharge.toFixed(2)}`],
+    ['Reservation Charges', `INR ${booking.reservationCharge.toFixed(2)}`],
+    ['Applicable GST', `INR ${booking.taxAmount.toFixed(2)}`],
+    ['Simulation Convenience Fee', `INR ${booking.convenienceFee.toFixed(2)}`],
+  ];
+
+  for (const [label, val] of fareLines) {
+    doc.text(label, 18, y);
+    doc.text(val, 190, y, { align: 'right' });
+    y += 5.5;
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text('Total Simulated Amount Paid', 18, y + 2);
+  doc.text(`INR ${booking.totalFare.toFixed(2)}`, 190, y + 2, { align: 'right' });
+
+  y += 12;
+  doc.setFontSize(8.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(71, 85, 105);
+  if (booking.payment) {
+    doc.text(
+      `Simulated Transaction ID: ${booking.payment.transactionId} | Method: ${booking.payment.paymentMethod} | Status: ${booking.payment.status}`,
+      14,
+      y
+    );
+    y += 5;
+  }
+  doc.text(
+    'Disclaimer: Generated by RailVista Educational Railway Reservation Simulation System. Not affiliated with any official railway authority.',
+    14,
+    280
+  );
+
+  doc.save(`RailVista_Ticket_${booking.pnr}.pdf`);
+}

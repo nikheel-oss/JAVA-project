@@ -1,0 +1,6 @@
+{
+  "name": "RailVista — Railway Reservation Simulation",
+  "description": "Educational railway reservation simulation platform with interactive seat selection, live route timelines, simulated payments, PDF tickets, PNR lookup, and admin analytics.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
